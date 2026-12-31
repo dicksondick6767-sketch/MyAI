@@ -3,13 +3,11 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MyAI</title>
 
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
@@ -22,18 +20,20 @@ body {
 }
 
 header {
-  background: #191e2b;
   padding: 18px;
+  background: #191e2b;
   font-size: 23px;
   font-weight: bold;
-  border-bottom: 1px solid #303747;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 #status {
-  padding: 9px 15px;
-  font-size: 12px;
-  color: #aaa;
+  padding: 12px;
   background: #151925;
+  color: #aaa;
+  font-size: 13px;
 }
 
 #chat {
@@ -59,7 +59,6 @@ header {
 
 .bot {
   background: #252c3b;
-  margin-right: auto;
 }
 
 footer {
@@ -67,15 +66,13 @@ footer {
   gap: 8px;
   padding: 12px;
   background: #191e2b;
-  border-top: 1px solid #303747;
 }
 
 input {
   flex: 1;
-  width: 0;
+  min-width: 0;
   padding: 14px;
   border: none;
-  outline: none;
   border-radius: 12px;
   background: #303747;
   color: white;
@@ -85,58 +82,35 @@ input {
 button {
   border: none;
   border-radius: 12px;
-  padding: 14px 18px;
+  padding: 14px;
   background: #3569e8;
   color: white;
-  font-weight: bold;
 }
 
 button:disabled {
-  opacity: 0.5;
+  opacity: .5;
 }
 
-#clear {
-  background: #303747;
-  font-size: 12px;
-  padding: 8px 12px;
-}
-
-.top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 </style>
 </head>
 
 <body>
 
 <header>
-  <div class="top">
-    <span>🤖 MyAI</span>
-    <button id="clear">Clear chat</button>
-  </div>
+  🤖 MyAI
+  <button id="clear">Clear</button>
 </header>
 
-<div id="status">
-  AI not loaded
-</div>
+<div id="status">AI not loaded</div>
 
 <div id="chat">
   <div class="message bot">
-    Hello! I'm MyAI.
-
-    I'm your personal AI assistant. What would you like to talk about?
+    Hello! I'm MyAI. Ask me anything!
   </div>
 </div>
 
 <footer>
-  <input
-    id="input"
-    type="text"
-    placeholder="Message MyAI..."
-    autocomplete="off"
-  >
+  <input id="input" placeholder="Message MyAI...">
   <button id="send">Send</button>
 </footer>
 
@@ -145,32 +119,24 @@ button:disabled {
 import { pipeline } from
 "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
 
+const MODEL =
+"onnx-community/SmolLM2-135M-Instruct-ONNX-MHA";
+
 const chat = document.getElementById("chat");
 const input = document.getElementById("input");
 const sendButton = document.getElementById("send");
 const status = document.getElementById("status");
-const clearButton = document.getElementById("clear");
 
 let ai = null;
-let loading = false;
 let busy = false;
-
 let history = [];
 
-const MODEL =
-"onnx-community/SmolLM2-135M-Instruct";
-
-function addMessage(message, type) {
-
+function addMessage(text, type) {
   const div = document.createElement("div");
-
   div.className = "message " + type;
-  div.textContent = message;
-
+  div.textContent = text;
   chat.appendChild(div);
-
   chat.scrollTop = chat.scrollHeight;
-
   return div;
 }
 
@@ -178,12 +144,7 @@ async function loadAI() {
 
   if (ai) return true;
 
-  if (loading) return false;
-
-  loading = true;
-
-  status.textContent =
-  "Downloading AI model... Please wait.";
+  status.textContent = "Downloading AI model...";
 
   try {
 
@@ -197,51 +158,20 @@ async function loadAI() {
     );
 
     status.textContent = "AI ready! 🟢";
-
     return true;
 
   } catch (error) {
 
-    console.error("WebGPU error:", error);
+    console.error("MODEL LOADING ERROR:", error);
 
     status.textContent =
-    "WebGPU unavailable. Trying CPU mode...";
+      "Loading failed: " + String(error).slice(0, 250);
 
-    try {
-
-      ai = await pipeline(
-        "text-generation",
-        MODEL,
-        {
-          device: "wasm",
-          dtype: "q4"
-        }
-      );
-
-      status.textContent =
-      "AI ready in CPU mode! 🟢";
-
-      return true;
-
-    } catch (cpuError) {
-
-      console.error("CPU error:", cpuError);
-
-      status.textContent =
-      "AI failed to load. Check internet and browser memory.";
-
-      return false;
-
-    }
-
-  } finally {
-
-    loading = false;
-
+    return false;
   }
 }
 
-async function sendMessage() {
+async function send() {
 
   const message = input.value.trim();
 
@@ -254,32 +184,27 @@ async function sendMessage() {
 
   addMessage(message, "user");
 
-  const reply = addMessage(
-    "Thinking...",
-    "bot"
-  );
+  const reply = addMessage("Thinking...", "bot");
 
   try {
 
     const ready = await loadAI();
 
     if (!ready) {
-
       reply.textContent =
-      "I couldn't load my AI model. Please refresh and try again.";
-
+        "The AI could not load. Check the error shown above.";
       return;
     }
 
-    status.textContent = "Thinking...";
+    status.textContent = "Generating response...";
 
     const messages = [
       {
         role: "system",
         content:
-        "You are MyAI, a friendly and helpful AI assistant. Answer clearly and honestly. Keep answers concise."
+          "You are MyAI, a friendly and helpful AI assistant. Answer clearly."
       },
-      ...history.slice(-6),
+      ...history.slice(-4),
       {
         role: "user",
         content: message
@@ -287,43 +212,26 @@ async function sendMessage() {
     ];
 
     const result = await ai(messages, {
-      max_new_tokens: 60,
+      max_new_tokens: 64,
       temperature: 0.7,
       do_sample: true
     });
 
-    const generated = result[0].generated_text;
+    const output = result[0].generated_text;
 
-    let answer;
-
-    if (Array.isArray(generated)) {
-
-      answer =
-      generated[generated.length - 1].content;
-
-    } else {
-
-      answer = generated;
-
-    }
+    let answer = Array.isArray(output)
+      ? output[output.length - 1].content
+      : output;
 
     if (!answer || !answer.trim()) {
-
-      answer = "I couldn't generate a response.";
-
+      answer = "I couldn't generate an answer.";
     }
 
     reply.textContent = answer.trim();
 
     history.push(
-      {
-        role: "user",
-        content: message
-      },
-      {
-        role: "assistant",
-        content: answer.trim()
-      }
+      { role: "user", content: message },
+      { role: "assistant", content: answer.trim() }
     );
 
     status.textContent = "AI ready! 🟢";
@@ -332,51 +240,28 @@ async function sendMessage() {
 
     console.error(error);
 
-    reply.textContent =
-    "Something went wrong while generating your response.";
-
+    reply.textContent = "Generation failed: " + error.message;
     status.textContent = "Generation error";
 
   } finally {
 
     busy = false;
     sendButton.disabled = false;
-    input.focus();
 
   }
 }
 
-sendButton.addEventListener(
-  "click",
-  sendMessage
-);
+sendButton.addEventListener("click", send);
 
-input.addEventListener(
-  "keydown",
-  event => {
+input.addEventListener("keydown", event => {
+  if (event.key === "Enter") send();
+});
 
-    if (event.key === "Enter") {
-      sendMessage();
-    }
-
-  }
-);
-
-clearButton.addEventListener(
-  "click",
-  () => {
-
-    history = [];
-
-    chat.innerHTML = "";
-
-    addMessage(
-      "Chat cleared! What shall we talk about?",
-      "bot"
-    );
-
-  }
-);
+document.getElementById("clear").addEventListener("click", () => {
+  history = [];
+  chat.innerHTML = "";
+  addMessage("Chat cleared! What shall we talk about?", "bot");
+});
 
 </script>
 
