@@ -1,50 +1,67 @@
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MyAI</title>
+
 <style>
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
   background: #10131b;
   color: white;
   font-family: Arial, sans-serif;
 }
+
 header {
-  padding: 20px;
+  padding: 18px;
   background: #191e2b;
   font-size: 23px;
   font-weight: bold;
 }
+
+#status {
+  font-size: 12px;
+  color: #aaa;
+  padding: 10px 16px;
+}
+
 #chat {
   height: calc(100dvh - 145px);
   overflow-y: auto;
   padding: 15px;
 }
+
 .message {
   padding: 13px;
   margin: 12px 0;
   border-radius: 15px;
-  max-width: 85%;
+  max-width: 88%;
   line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
+
 .user {
   background: #3569e8;
   margin-left: auto;
 }
+
 .bot {
   background: #252c3b;
   margin-right: auto;
 }
+
 footer {
   display: flex;
   gap: 8px;
   padding: 12px;
   background: #191e2b;
 }
+
 input {
   flex: 1;
   min-width: 0;
@@ -54,33 +71,52 @@ input {
   background: #303747;
   color: white;
 }
+
 button {
   border: none;
   border-radius: 12px;
   padding: 14px;
   background: #3569e8;
   color: white;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
 }
 </style>
 </head>
+
 <body>
 
 <header>🤖 MyAI</header>
 
+<div id="status">AI not loaded</div>
+
 <div id="chat">
   <div class="message bot">
-    Hello! I'm MyAI. What can I help you with?
+    Hello! I'm MyAI. Ask me anything!
   </div>
 </div>
 
 <footer>
-  <input id="input" placeholder="Message MyAI...">
-  <button onclick="send()">Send</button>
+  <input id="input" placeholder="Message MyAI..." />
+  <button id="send">Send</button>
 </footer>
 
-<script>
+<script type="module">
+
+import { pipeline } from
+"https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0";
+
 const chat = document.getElementById("chat");
 const input = document.getElementById("input");
+const sendButton = document.getElementById("send");
+const status = document.getElementById("status");
+
+let ai = null;
+let loading = false;
+let history = [];
 
 function addMessage(text, type) {
   const div = document.createElement("div");
@@ -88,21 +124,148 @@ function addMessage(text, type) {
   div.textContent = text;
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
+  return div;
 }
 
-function send() {
+async function loadAI() {
+  if (ai) return true;
+  if (loading) return false;
+
+  loading = true;
+  sendButton.disabled = true;
+
+  try {
+    status.textContent = "Downloading AI model... Please wait.";
+
+    ai = await pipeline(
+      "text-generation",
+      "HuggingFaceTB/SmolLM2-360M-Instruct",
+      {
+        device: "webgpu",
+        dtype: "q4"
+      }
+    );
+
+    status.textContent = "AI ready! 🟢";
+    return true;
+
+  } catch (error) {
+    console.error(error);
+    status.textContent =
+      "WebGPU failed. Trying slower CPU mode...";
+
+    try {
+      ai = await pipeline(
+        "text-generation",
+        "HuggingFaceTB/SmolLM2-360M-Instruct",
+        {
+          device: "wasm",
+          dtype: "q4"
+        }
+      );
+
+      status.textContent = "AI ready (CPU mode)! 🟢";
+      return true;
+
+    } catch (secondError) {
+      console.error(secondError);
+      status.textContent =
+        "Could not load AI. Check your internet or device memory.";
+      return false;
+    }
+
+  } finally {
+    loading = false;
+    sendButton.disabled = false;
+  }
+}
+
+async function send() {
   const message = input.value.trim();
-  if (!message) return;
 
-  addMessage(message, "user");
+  if (!message || loading) return;
+
   input.value = "";
+  addMessage(message, "user");
 
-  addMessage(
-    "I'm not connected to my AI brain yet. Coming soon!",
-    "bot"
-  );
+  sendButton.disabled = true;
+
+  const replyBox = addMessage("Thinking...", "bot");
+
+  try {
+    const ready = await loadAI();
+
+    if (!ready) {
+      replyBox.textContent = "Sorry, I couldn't load my AI model.";
+      return;
+    }
+
+    status.textContent = "Thinking...";
+
+    const recent = history.slice(-6);
+
+    let prompt =
+      "<|im_start|>system\n" +
+      "You are MyAI, a helpful and friendly AI chatbot. " +
+      "Give clear and useful answers.\n" +
+      "<|im_end|>\n";
+
+    for (const item of recent) {
+      prompt +=
+        "<|im_start|>" + item.role + "\n" +
+        item.content +
+        "\n<|im_end|>\n";
+    }
+
+    prompt +=
+      "<|im_start|>user\n" +
+      message +
+      "\n<|im_end|>\n" +
+      "<|im_start|>assistant\n";
+
+    const result = await ai(prompt, {
+      max_new_tokens: 120,
+      temperature: 0.7,
+      do_sample: true
+    });
+
+    let answer = result[0].generated_text;
+
+    if (Array.isArray(answer)) {
+      answer = answer[answer.length - 1].content;
+    } else {
+      answer = answer.slice(prompt.length);
+    }
+
+    answer = answer.split("<|im_end|>")[0].trim();
+
+    if (!answer) answer = "I couldn't generate a response.";
+
+    replyBox.textContent = answer;
+
+    history.push(
+      { role: "user", content: message },
+      { role: "assistant", content: answer }
+    );
+
+    status.textContent = "AI ready! 🟢";
+
+  } catch (error) {
+    console.error(error);
+    replyBox.textContent =
+      "Something went wrong. Try refreshing the page.";
+    status.textContent = "Error";
+  } finally {
+    sendButton.disabled = false;
+  }
 }
-</script>
 
+sendButton.addEventListener("click", send);
+
+input.addEventListener("keydown", event => {
+  if (event.key === "Enter") send();
+});
+
+</script>
 </body>
 </html>
